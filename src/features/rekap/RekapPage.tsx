@@ -79,6 +79,7 @@ export const RekapPage: React.FC = () => {
   const [guruList, setGuruList] = useState<GuruData[]>([]);
   const [selectedGuruId, setSelectedGuruId] = useState<string>(() => searchParams.get('guruId') || '');
   const [guruSearchText, setGuruSearchText] = useState<string>('');
+  const [showGuruSuggestions, setShowGuruSuggestions] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -115,7 +116,11 @@ export const RekapPage: React.FC = () => {
         setJurnalItems(jList);
         setGuruList(gList);
 
-        const initialKelasId = kList[0]?.id || '';
+        const qKelasId = searchParams.get('kelasId');
+        const initialKelasId =
+          qKelasId && kList.some((k) => k.id === qKelasId)
+            ? qKelasId
+            : kList[0]?.id || '';
         let initialMapel =
           profil?.mapel && profil.mapel.length > 0 ? profil.mapel[0] : 'Matematika';
         const initialSem = profil?.semester || 'Ganjil';
@@ -158,6 +163,63 @@ export const RekapPage: React.FC = () => {
   const selectedGuru = useMemo(() => {
     return guruList.find((g) => g.id === selectedGuruId);
   }, [guruList, selectedGuruId]);
+
+  const handleSelectGuru = (guru: GuruData | null) => {
+    if (!guru) {
+      setSelectedGuruId('');
+      setGuruSearchText('');
+      setShowGuruSuggestions(false);
+      if (profil?.mapel && profil.mapel.length > 0) {
+        setSelectedMapel(profil.mapel[0]);
+      }
+      return;
+    }
+
+    setSelectedGuruId(guru.id);
+    setGuruSearchText(guru.nama);
+    setShowGuruSuggestions(false);
+
+    // Otomatis sinkronkan mata pelajaran
+    if (guru.mapel) {
+      setSelectedMapel(guru.mapel);
+    }
+
+    // Otomatis sinkronkan kelas bila guru memiliki penugasan kelas yang cocok
+    if (guru.kelas && kelasList.length > 0) {
+      const gKelasLower = guru.kelas.toLowerCase();
+      const targetKelas = kelasList.find((k) => {
+        const kLabel = k.label.toLowerCase();
+        return (
+          gKelasLower.includes(kLabel) ||
+          k.id.toLowerCase() === gKelasLower ||
+          gKelasLower.split(/[\s,]+/).some((part) => part && kLabel === part)
+        );
+      });
+      if (targetKelas) {
+        setSelectedKelasId(targetKelas.id);
+      }
+    }
+  };
+
+  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const text = e.target.value;
+    setGuruSearchText(text);
+    setShowGuruSuggestions(true);
+    if (!text.trim()) {
+      setSelectedGuruId('');
+    }
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredGuruOptions.length > 0) {
+        handleSelectGuru(filteredGuruOptions[0]);
+      }
+    } else if (e.key === 'Escape') {
+      setShowGuruSuggestions(false);
+    }
+  };
 
   const availableMapelList = useMemo(() => {
     const set = new Set<string>();
@@ -403,11 +465,11 @@ export const RekapPage: React.FC = () => {
 
       {/* Filter Options Card */}
       <Card className="p-4 bg-white dark:bg-slate-900 border space-y-4">
-        {/* Pencarian & Pemilihan Guru Pengampu (Khusus Admin & Operator) */}
-        <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2.5">
+        {/* Pencarian & Pemilihan Guru Pengampu (Khusus Admin, Operator & Kepala Sekolah) */}
+        <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center font-bold">
+              <div className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-bold shadow-sm">
                 <GraduationCap className="w-4 h-4" />
               </div>
               <div>
@@ -415,49 +477,109 @@ export const RekapPage: React.FC = () => {
                   Pencarian Guru Pengampu
                 </span>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Pilih guru untuk merekap nilai, absen, atau jurnal pembelajaran mereka
+                  Cari atau pilih guru pengampu untuk melihat rekapitulasi nilai, presensi, dan agenda mengajar
                 </p>
               </div>
             </div>
 
             {isAdminOrOperator && (
-              <Badge variant="warning" className="text-[10px]">
-                Akses Admin / Operator
+              <Badge variant={user?.peran === 'kepsek' ? 'brand' : 'warning'} className="text-[10px]">
+                {user?.peran === 'kepsek' ? 'Akses Kepala Sekolah' : 'Akses Admin / Operator'}
               </Badge>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {/* Input Pencarian Guru */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 relative">
+            {/* Input Pencarian Interaktif dengan Live Autocomplete & Dropdown */}
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Ketik untuk mencari nama / NIP / mapel guru..."
+                placeholder="Ketik nama, NIP, mapel, atau kelas guru..."
                 value={guruSearchText}
-                onChange={(e) => setGuruSearchText(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold outline-none focus:ring-2 focus:ring-amber-500"
+                onChange={handleSearchChange}
+                onFocus={() => setShowGuruSuggestions(true)}
+                onKeyDown={handleSearchKeyDown}
+                className="w-full pl-9 pr-8 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-amber-500 shadow-sm"
               />
+              {guruSearchText && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectGuru(null)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-rose-600 rounded-md transition-colors"
+                  title="Hapus pencarian"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {/* Floating Live Results Dropdown */}
+              {showGuruSuggestions && guruSearchText.trim().length > 0 && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setShowGuruSuggestions(false)}
+                  />
+                  <div className="absolute left-0 right-0 top-full mt-1.5 z-30 max-h-64 overflow-y-auto rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 shadow-xl divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in slide-in-from-top-1 duration-150">
+                    <div className="p-2 bg-amber-50/80 dark:bg-amber-950/60 text-[10px] font-bold text-amber-800 dark:text-amber-300 flex items-center justify-between">
+                      <span>Hasil Pencarian Guru ({filteredGuruOptions.length})</span>
+                      <span className="text-[9px] font-normal text-slate-400">Tekan Enter untuk memilih pertama</span>
+                    </div>
+
+                    {filteredGuruOptions.length > 0 ? (
+                      filteredGuruOptions.map((g) => (
+                        <div
+                          key={g.id}
+                          onClick={() => handleSelectGuru(g)}
+                          className={`p-2.5 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                            selectedGuruId === g.id ? 'bg-amber-50/90 dark:bg-amber-950/50' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300 flex items-center justify-center font-bold text-xs shrink-0">
+                              {g.nama.charAt(0)}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {g.nama}
+                              </p>
+                              <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                                <span>NIP: {g.nip || '-'}</span>
+                                {g.kelas && <span>• Kelas: {g.kelas}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                            {g.mapel || 'Semua Mapel'}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="p-4 text-center text-xs text-slate-400">
+                        Tidak ditemukan guru dengan kata kunci "{guruSearchText}"
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Dropdown Hasil Pencarian Guru */}
+            {/* Dropdown Pemilihan Guru Alternatif */}
             <div className="flex items-center gap-1.5">
               <select
                 value={selectedGuruId}
                 onChange={(e) => {
                   const id = e.target.value;
-                  setSelectedGuruId(id);
-                  const found = guruList.find((g) => g.id === id);
-                  if (found?.mapel) {
-                    setSelectedMapel(found.mapel);
-                  }
+                  const found = guruList.find((g) => g.id === id) || null;
+                  handleSelectGuru(found);
                 }}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-amber-500 shadow-sm"
               >
                 <option value="">
                   {selectedGuru ? '-- Ganti Pilihan Guru --' : `-- Guru Default (${profil?.namaGuru || 'Profil Saya'}) --`}
                 </option>
-                {filteredGuruOptions.map((g) => (
+                {guruList.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.nama} - {g.mapel || 'Semua Mapel'} (NIP: {g.nip || '-'})
                   </option>
@@ -467,11 +589,8 @@ export const RekapPage: React.FC = () => {
               {selectedGuru && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedGuruId('');
-                    setGuruSearchText('');
-                  }}
-                  className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors shrink-0"
+                  onClick={() => handleSelectGuru(null)}
+                  className="p-2.5 rounded-xl border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors shrink-0 shadow-sm"
                   title="Reset pilihan guru"
                 >
                   <X className="w-4 h-4" />
@@ -480,24 +599,43 @@ export const RekapPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Tag Guru Terpilih Saat Ini */}
-          {selectedGuru && (
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-              <span className="font-bold text-slate-900 dark:text-white">Guru Ditampilkan:</span>
-              <span className="px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 border font-bold text-amber-700 dark:text-amber-400">
-                {selectedGuru.nama}
-              </span>
-              {selectedGuru.nip && (
-                <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border text-slate-500">
-                  NIP. {selectedGuru.nip}
+          {/* Banner Status Guru Terpilih Saat Ini */}
+          {selectedGuru ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900/80 border border-amber-200 dark:border-amber-800/80 text-xs animate-in fade-in">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-500 text-[11px]">Sedang Ditampilkan:</span>
+                <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-extrabold text-xs border border-amber-300 dark:border-amber-800">
+                  {selectedGuru.nama}
                 </span>
-              )}
-              {selectedGuru.mapel && (
-                <span className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 font-semibold">
-                  Mapel: {selectedGuru.mapel}
-                </span>
-              )}
+                {selectedGuru.nip && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    NIP. {selectedGuru.nip}
+                  </span>
+                )}
+                {selectedGuru.mapel && (
+                  <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 font-bold text-[11px] border border-teal-200 dark:border-teal-800">
+                    {selectedGuru.mapel}
+                  </span>
+                )}
+                {selectedGuru.kelas && (
+                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-[11px] border border-indigo-200 dark:border-indigo-800">
+                    Kelas: {selectedGuru.kelas}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleSelectGuru(null)}
+                className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" /> Kembali ke Guru Default
+              </button>
             </div>
+          ) : (
+            <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+              * Saat ini menampilkan data untuk guru login default ({profil?.namaGuru || 'Profil Saya'}). Gunakan kotak pencarian di atas untuk beralih ke guru lain.
+            </p>
           )}
         </div>
 

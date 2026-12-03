@@ -9,6 +9,8 @@ export type CreateSiswaInput = {
   kelasId: string;
   nis?: string;
   nisn?: string;
+  tahunAjaran?: string;
+  angkatan?: string;
 };
 
 export const siswaRepo = {
@@ -38,6 +40,8 @@ export const siswaRepo = {
       nama: data.nama.trim(),
       nis: data.nis || '',
       nisn: data.nisn || '',
+      tahunAjaran: data.tahunAjaran || data.angkatan || '',
+      angkatan: data.angkatan || data.tahunAjaran || '',
     });
     await genericRepo.upsert<SiswaData>('siswa', id, validated);
     return validated;
@@ -53,6 +57,8 @@ export const siswaRepo = {
         nama: item.nama.trim(),
         nis: item.nis || '',
         nisn: item.nisn || '',
+        tahunAjaran: item.tahunAjaran || item.angkatan || '',
+        angkatan: item.angkatan || item.tahunAjaran || '',
       });
       validatedList.push(validated);
       await genericRepo.upsert<SiswaData>('siswa', id, validated);

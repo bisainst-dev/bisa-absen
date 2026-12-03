@@ -63,19 +63,23 @@ async function initDatabase() {
   const dbName = process.env.DB_NAME || 'bisa_absen';
 
   try {
-    // 1. Buat koneksi awal untuk memastikan database ada
-    const tempConnection = await mysql.createConnection({
-      host: dbHost,
-      port: dbPort,
-      user: dbUser,
-      password: dbPassword,
-      connectTimeout: 4000,
-    });
+    // 1. Coba buat database jika user MySQL memiliki hak akses global (opsional di aaPanel)
+    try {
+      const tempConnection = await mysql.createConnection({
+        host: dbHost,
+        port: dbPort,
+        user: dbUser,
+        password: dbPassword,
+        connectTimeout: 4000,
+      });
 
-    await tempConnection.query(
-      `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-    );
-    await tempConnection.end();
+      await tempConnection.query(
+        `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+      );
+      await tempConnection.end();
+    } catch {
+      // Abaikan jika user MySQL aaPanel hanya memiliki hak akses pada database target yang sudah dibuat
+    }
 
     // 2. Buat Connection Pool untuk database target
     mysqlPool = mysql.createPool({

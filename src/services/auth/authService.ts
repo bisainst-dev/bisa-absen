@@ -1,5 +1,7 @@
 import type { UserAuthProfile, TenantProfile, UserRole } from '../../types/saas';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { akunRepo } from '../../features/portal/akunRepository';
+import { guruRepo } from '../../features/guru/guruRepository';
 
 export const DEMO_TENANT: TenantProfile = {
   id: 'tenant-demo-smpn2',
@@ -67,12 +69,76 @@ export const authService = {
   },
 
   /**
-   * Login pengguna dengan Email & Password (bisa disambungkan ke Supabase client / REST API)
+   * Login pengguna dengan Email & Password (terhubung ke Akun Sekolah & Guru di database)
    */
-  async loginWithEmail(email: string): Promise<UserAuthProfile> {
+  async loginWithEmail(email: string, password?: string): Promise<UserAuthProfile> {
     const lowerEmail = email.toLowerCase().trim();
 
-    // Deteksi Akun Administrator / Super Admin
+    // 1. Cek Akun Terdaftar (Kepala Sekolah / Operator) dari database
+    try {
+      const registeredAkun = await akunRepo.findByEmail(lowerEmail);
+      if (registeredAkun) {
+        if (registeredAkun.status === 'Nonaktif') {
+          throw new Error('Akun ini berstatus Nonaktif. Silakan hubungi Operator Sekolah.');
+        }
+        if (registeredAkun.password && password !== undefined && registeredAkun.password !== password) {
+          throw new Error('Kata sandi yang Anda masukkan tidak sesuai.');
+        }
+        const user: UserAuthProfile = {
+          id: registeredAkun.id,
+          email: registeredAkun.email,
+          namaLengkap: registeredAkun.namaLengkap,
+          namaPanggilan:
+            registeredAkun.namaPanggilan || registeredAkun.namaLengkap.split(' ')[0],
+          peran: registeredAkun.peran,
+          tenantId: DEMO_TENANT.id,
+          sekolahNama: DEMO_TENANT.namaSekolah,
+          telepon: registeredAkun.telepon,
+          token: `jwt_token_${registeredAkun.id}`,
+        };
+        useAuthStore.getState().login(user, DEMO_TENANT);
+        return user;
+      }
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        (err.message.includes('Nonaktif') || err.message.includes('Kata sandi'))
+      ) {
+        throw err;
+      }
+    }
+
+    // 2. Cek Akun Guru Terdaftar dari database guruRepo
+    try {
+      const allGuru = await guruRepo.getAll();
+      const matchedGuru = allGuru.find(
+        (g) => g.email && g.email.trim().toLowerCase() === lowerEmail
+      );
+      if (matchedGuru) {
+        if (matchedGuru.status === 'Nonaktif') {
+          throw new Error('Akun guru ini berstatus Nonaktif. Silakan hubungi Operator Sekolah.');
+        }
+        const user: UserAuthProfile = {
+          id: `usr_${matchedGuru.id}`,
+          email: matchedGuru.email,
+          namaLengkap: matchedGuru.nama,
+          namaPanggilan: matchedGuru.nama.split(' ')[0],
+          peran: 'guru',
+          tenantId: DEMO_TENANT.id,
+          sekolahNama: DEMO_TENANT.namaSekolah,
+          telepon: matchedGuru.telepon,
+          token: `jwt_token_${matchedGuru.id}`,
+        };
+        useAuthStore.getState().login(user, DEMO_TENANT);
+        return user;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('Nonaktif')) {
+        throw err;
+      }
+    }
+
+    // 3. Deteksi Akun Administrator / Super Admin
     if (lowerEmail.includes('admin')) {
       const user: UserAuthProfile = {
         ...DEMO_USERS.superadmin,
@@ -83,7 +149,7 @@ export const authService = {
       return user;
     }
 
-    // Deteksi kecocokan akun terdaftar (Budi Santoso, Hendra, Dr. Siti Fatimah)
+    // 4. Deteksi kecocokan akun bawaan (Budi Santoso, Hendra, Dr. Siti Fatimah)
     if (lowerEmail.includes('budi') || lowerEmail === DEMO_USERS.guru.email.toLowerCase()) {
       const user = DEMO_USERS.guru;
       useAuthStore.getState().login(user, DEMO_TENANT);
@@ -100,7 +166,7 @@ export const authService = {
       return user;
     }
 
-    // Simulasi respons autentikasi peran lainnya dengan ID stabil deterministik
+    // 5. Fallback peran berdasarkan pola email
     const role: UserRole = lowerEmail.includes('operator')
       ? 'operator'
       : lowerEmail.includes('kepsek')

@@ -29,9 +29,9 @@ export const BottomNav: React.FC = () => {
         ]
       : currentRole === 'kepsek'
       ? [
-          { to: '/', label: 'Beranda', icon: Home },
           { to: '/portal', label: 'Monitoring', icon: ShieldCheck },
           { to: '/rekap', label: 'Rekap Dinas', icon: FileDown },
+          { to: '/pengaturan', label: 'Kop & Profil', icon: Building },
           { to: '/lainnya', label: 'Lainnya', icon: MoreHorizontal },
         ]
       : currentRole === 'operator'

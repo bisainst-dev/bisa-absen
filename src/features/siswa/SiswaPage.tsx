@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -6,6 +6,7 @@ import { Badge } from '../../components/ui/Badge';
 import { kelasRepo } from './kelasRepository';
 import { siswaRepo } from './siswaRepository';
 import { syncEngine } from '../../services/sync/syncEngine';
+import { useProfilStore } from '../../stores/useProfilStore';
 import type { KelasData } from './kelasSchema';
 import type { SiswaData, JenisKelamin } from './siswaSchema';
 import {
@@ -28,12 +29,18 @@ import {
   AlertCircle,
   AlertTriangle,
   Plus,
+  Filter,
+  ChevronDown,
+  GraduationCap,
+  Calendar,
 } from 'lucide-react';
 
 export const SiswaPage: React.FC = () => {
+  const { profil } = useProfilStore();
   const [kelasList, setKelasList] = useState<KelasData[]>([]);
   const [siswaList, setSiswaList] = useState<SiswaData[]>([]);
   const [selectedKelasId, setSelectedKelasId] = useState<string>('all');
+  const [selectedTahunAjaran, setSelectedTahunAjaran] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -44,6 +51,9 @@ export const SiswaPage: React.FC = () => {
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showAddClassModal, setShowAddClassModal] = useState(false);
+  const [showEditClassModal, setShowEditClassModal] = useState(false);
+  const [editClassId, setEditClassId] = useState('');
+  const [editClassLabel, setEditClassLabel] = useState('');
 
   // Selected item for action
   const [activeSiswa, setActiveSiswa] = useState<SiswaData | null>(null);
@@ -53,6 +63,7 @@ export const SiswaPage: React.FC = () => {
   const [formJk, setFormJk] = useState<JenisKelamin>('L');
   const [formKelasId, setFormKelasId] = useState('');
   const [formNis, setFormNis] = useState('');
+  const [formTahunAjaran, setFormTahunAjaran] = useState('');
   const [formNewClassLabel, setFormNewClassLabel] = useState('');
 
   // Import state
@@ -99,26 +110,6 @@ export const SiswaPage: React.FC = () => {
     return unsub;
   }, []);
 
-  // Filtered siswa
-  const filteredSiswa = useMemo(() => {
-    return siswaList.filter((s) => {
-      const matchKelas = selectedKelasId === 'all' || s.kelasId === selectedKelasId;
-      const matchSearch =
-        searchQuery.trim() === '' ||
-        s.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (s.nis && s.nis.includes(searchQuery));
-      return matchKelas && matchSearch;
-    });
-  }, [siswaList, selectedKelasId, searchQuery]);
-
-  // Statistik
-  const stats = useMemo(() => {
-    const total = filteredSiswa.length;
-    const laki = filteredSiswa.filter((s) => s.jenisKelamin === 'L').length;
-    const perempuan = filteredSiswa.filter((s) => s.jenisKelamin === 'P').length;
-    return { total, laki, perempuan };
-  }, [filteredSiswa]);
-
   // Kelas map untuk lookup cepat nama kelas
   const kelasMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -128,12 +119,101 @@ export const SiswaPage: React.FC = () => {
     return map;
   }, [kelasList]);
 
+  // Helper normalisasi format tahun ajaran (contoh: 2026 -> 2026/2027)
+  const normalizeTahunAjaran = (val?: string): string => {
+    if (!val) return '';
+    const trimmed = val.trim();
+    if (/^\d{4}\/\d{4}$/.test(trimmed)) return trimmed;
+    if (/^\d{4}$/.test(trimmed)) {
+      const y = parseInt(trimmed, 10);
+      return `${y}/${y + 1}`;
+    }
+    return trimmed;
+  };
+
+  // Tahun ajaran aktif dari profil sekolah
+  const defaultTahunAjaran = useMemo(() => {
+    return profil?.tahunPelajaran ? normalizeTahunAjaran(profil.tahunPelajaran) : '2026/2027';
+  }, [profil?.tahunPelajaran]);
+
+  // Fungsi inferensi tahun ajaran siswa
+  const getSiswaTahunAjaran = useCallback(
+    (s: SiswaData): string => {
+      if (s.tahunAjaran && s.tahunAjaran.trim()) return normalizeTahunAjaran(s.tahunAjaran);
+      if (s.angkatan && s.angkatan.trim()) return normalizeTahunAjaran(s.angkatan);
+      return defaultTahunAjaran;
+    },
+    [defaultTahunAjaran]
+  );
+
+  // Daftar opsi Tahun Ajaran yang tersedia
+  const availableTahunAjaran = useMemo(() => {
+    const set = new Set<string>();
+    set.add(defaultTahunAjaran);
+    siswaList.forEach((s) => {
+      const ta = getSiswaTahunAjaran(s);
+      if (ta) set.add(ta);
+    });
+    // Sediakan tahun ajaran sebelumnya dan sesudahnya untuk seleksi praktis
+    const match = defaultTahunAjaran.match(/^(\d{4})/);
+    const base = match ? parseInt(match[1], 10) : new Date().getFullYear();
+    for (let i = -1; i <= 3; i++) {
+      const y = base - i;
+      set.add(`${y}/${y + 1}`);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [siswaList, defaultTahunAjaran, getSiswaTahunAjaran]);
+
+  // Filtered siswa
+  const filteredSiswa = useMemo(() => {
+    return siswaList.filter((s) => {
+      const matchKelas = selectedKelasId === 'all' || s.kelasId === selectedKelasId;
+      const matchTA = selectedTahunAjaran === 'all' || getSiswaTahunAjaran(s) === selectedTahunAjaran;
+      const matchSearch =
+        searchQuery.trim() === '' ||
+        s.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (s.nis && s.nis.includes(searchQuery)) ||
+        (s.tahunAjaran && s.tahunAjaran.includes(searchQuery)) ||
+        (s.angkatan && s.angkatan.includes(searchQuery));
+      return matchKelas && matchTA && matchSearch;
+    });
+  }, [siswaList, selectedKelasId, selectedTahunAjaran, searchQuery, getSiswaTahunAjaran]);
+
+  // Statistik
+  const stats = useMemo(() => {
+    const total = filteredSiswa.length;
+    const laki = filteredSiswa.filter((s) => s.jenisKelamin === 'L').length;
+    const perempuan = filteredSiswa.filter((s) => s.jenisKelamin === 'P').length;
+    return { total, laki, perempuan };
+  }, [filteredSiswa]);
+
+  // Pengelompokan siswa per kelas untuk tampilan List Per Kelas
+  const groupedSiswa = useMemo(() => {
+    if (selectedKelasId !== 'all') {
+      const kLabel = kelasMap.get(selectedKelasId) || 'Kelas';
+      return [{ id: selectedKelasId, label: `Kelas ${kLabel}`, siswa: filteredSiswa }];
+    }
+    const groups: { id: string; label: string; siswa: SiswaData[] }[] = [];
+    kelasList.forEach((k) => {
+      const s = filteredSiswa.filter((item) => item.kelasId === k.id);
+      if (s.length > 0) {
+        groups.push({ id: k.id, label: `Kelas ${k.label}`, siswa: s });
+      }
+    });
+    const unassigned = filteredSiswa.filter((item) => !item.kelasId || !kelasMap.has(item.kelasId));
+    if (unassigned.length > 0) {
+      groups.push({ id: 'unassigned', label: 'Belum Ditentukan Kelas', siswa: unassigned });
+    }
+    return groups;
+  }, [filteredSiswa, selectedKelasId, kelasList, kelasMap]);
+
   // Handlers
   const handleOpenAdd = () => {
     setFormNama('');
     setFormJk('L');
     setFormNis('');
     setFormKelasId(selectedKelasId !== 'all' ? selectedKelasId : kelasList[0]?.id || '');
+    setFormTahunAjaran(selectedTahunAjaran !== 'all' ? selectedTahunAjaran : defaultTahunAjaran);
     setShowAddModal(true);
   };
 
@@ -151,6 +231,8 @@ export const SiswaPage: React.FC = () => {
         jenisKelamin: formJk,
         kelasId: formKelasId,
         nis: formNis,
+        tahunAjaran: normalizeTahunAjaran(formTahunAjaran),
+        angkatan: normalizeTahunAjaran(formTahunAjaran),
       });
       await loadData();
       setShowAddModal(false);
@@ -166,6 +248,7 @@ export const SiswaPage: React.FC = () => {
     setFormJk(siswa.jenisKelamin);
     setFormKelasId(siswa.kelasId);
     setFormNis(siswa.nis || '');
+    setFormTahunAjaran(siswa.tahunAjaran || siswa.angkatan || getSiswaTahunAjaran(siswa));
     setShowEditModal(true);
   };
 
@@ -179,6 +262,8 @@ export const SiswaPage: React.FC = () => {
         jenisKelamin: formJk,
         kelasId: formKelasId,
         nis: formNis,
+        tahunAjaran: normalizeTahunAjaran(formTahunAjaran),
+        angkatan: normalizeTahunAjaran(formTahunAjaran),
       });
       await loadData();
       setShowEditModal(false);
@@ -248,6 +333,28 @@ export const SiswaPage: React.FC = () => {
     }
   };
 
+  const handleStartEditClass = (id: string) => {
+    const k = kelasList.find((c) => c.id === id);
+    if (!k) return;
+    setEditClassId(k.id);
+    setEditClassLabel(k.label);
+    setShowEditClassModal(true);
+  };
+
+  const handleSaveEditClass = async () => {
+    if (!editClassLabel.trim() || !editClassId) return;
+    try {
+      await kelasRepo.update(editClassId, {
+        label: editClassLabel.trim(),
+      });
+      await loadData();
+      setShowEditClassModal(false);
+      showToast(`Kelas berhasil diperbarui menjadi ${editClassLabel.trim()}`);
+    } catch (err: unknown) {
+      alert((err as Error).message || 'Gagal memperbarui kelas');
+    }
+  };
+
   // Excel handlers
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -280,6 +387,9 @@ export const SiswaPage: React.FC = () => {
           nama: item.nama,
           jenisKelamin: item.jenisKelamin,
           kelasId: item.kelasId,
+          nis: item.nis,
+          tahunAjaran: item.tahunAjaran || item.angkatan,
+          angkatan: item.angkatan || item.tahunAjaran,
         }))
       );
       await loadData();
@@ -352,46 +462,95 @@ export const SiswaPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter Kelas Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-        <button
-          type="button"
-          onClick={() => setSelectedKelasId('all')}
-          className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all ${
-            selectedKelasId === 'all'
-              ? 'bg-brand-600 text-white shadow-sm'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400'
-          }`}
-        >
-          Semua Kelas ({siswaList.length})
-        </button>
+      {/* Kontrol Filter & Kelas */}
+      <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+          {/* Filter Kelas */}
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
+            <Filter className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+            <span>Kelas:</span>
+          </div>
 
-        {kelasList.map((k) => {
-          const count = siswaList.filter((s) => s.kelasId === k.id).length;
-          return (
-            <button
-              key={k.id}
-              type="button"
-              onClick={() => setSelectedKelasId(k.id)}
-              className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all ${
-                selectedKelasId === k.id
-                  ? 'bg-brand-600 text-white shadow-sm'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400'
-              }`}
+          <div className="relative min-w-[170px] flex-1 sm:flex-initial">
+            <select
+              value={selectedKelasId}
+              onChange={(e) => setSelectedKelasId(e.target.value)}
+              className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-brand-500 cursor-pointer shadow-sm transition-all"
             >
-              Kelas {k.label} ({count})
-            </button>
-          );
-        })}
+              <option value="all">📁 Semua Kelas ({siswaList.length} Siswa)</option>
+              {kelasList.map((k) => {
+                const count = siswaList.filter((s) => s.kelasId === k.id).length;
+                return (
+                  <option key={k.id} value={k.id}>
+                    Kelas {k.label} ({count} Siswa)
+                  </option>
+                );
+              })}
+            </select>
+            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAddClassModal(true)}
-          className="px-3 py-2 rounded-2xl text-xs font-bold text-brand-700 dark:text-brand-300 bg-brand-50 dark:bg-brand-950/60 border border-brand-200 dark:border-brand-900 hover:bg-brand-100 flex items-center gap-1 whitespace-nowrap"
-          title="Tambah Rombel/Kelas Baru"
-        >
-          <Plus className="w-3.5 h-3.5" /> Kelas Baru
-        </button>
+          {/* Filter Tahun Ajaran */}
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0 sm:ml-1">
+            <Calendar className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <span>Tahun Ajaran:</span>
+          </div>
+
+          <div className="relative min-w-[165px] flex-1 sm:flex-initial">
+            <select
+              value={selectedTahunAjaran}
+              onChange={(e) => setSelectedTahunAjaran(e.target.value)}
+              className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer shadow-sm transition-all"
+            >
+              <option value="all">🎓 Semua Tahun Ajaran</option>
+              {availableTahunAjaran.map((thn) => {
+                const count = siswaList.filter((s) => getSiswaTahunAjaran(s) === thn).length;
+                return (
+                  <option key={thn} value={thn}>
+                    TA {thn} ({count} Siswa)
+                  </option>
+                );
+              })}
+            </select>
+            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+
+          {(selectedKelasId !== 'all' || selectedTahunAjaran !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedKelasId('all');
+                setSelectedTahunAjaran('all');
+              }}
+              className="text-xs text-brand-600 dark:text-brand-400 hover:underline font-semibold px-1"
+            >
+              Reset Filter
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+          {selectedKelasId !== 'all' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => handleStartEditClass(selectedKelasId)}
+              className="text-xs font-bold text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60"
+            >
+              <Edit2 className="w-3.5 h-3.5 mr-1" /> Edit Kelas Ini
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowAddClassModal(true)}
+            className="text-xs font-bold text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-800 hover:bg-brand-50 dark:hover:bg-brand-950/60"
+          >
+            <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Kelas Baru
+          </Button>
+        </div>
       </div>
 
       {/* Ringkasan & Pencarian */}
@@ -400,6 +559,7 @@ export const SiswaPage: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap">
             <Badge variant="brand" className="text-xs px-3 py-1">
               Total: {stats.total} Siswa
+              {selectedTahunAjaran !== 'all' ? ` (TA ${selectedTahunAjaran})` : ''}
             </Badge>
             <Badge variant="neutral" className="text-xs px-3 py-1">
               Laki-laki (L): {stats.laki}
@@ -454,72 +614,101 @@ export const SiswaPage: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {filteredSiswa.map((siswa, idx) => (
-              <div
-                key={siswa.id}
-                className="py-3 flex items-center justify-between gap-3 group hover:bg-slate-50/50 dark:hover:bg-slate-800/30 px-2 rounded-xl transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="text-xs font-semibold text-slate-400 w-5 text-center">
-                    {idx + 1}
-                  </span>
-                  <div
-                    className={`w-9 h-9 rounded-2xl flex items-center justify-center font-bold text-xs shrink-0 ${
-                      siswa.jenisKelamin === 'L'
-                        ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
-                        : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
-                    }`}
-                  >
-                    {siswa.nama.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-                      {siswa.nama}
-                    </p>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="font-semibold">{siswa.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
-                      <span>•</span>
-                      <span>Kelas {kelasMap.get(siswa.kelasId) || '-'}</span>
-                      {siswa.nis && (
-                        <>
-                          <span>•</span>
-                          <span>NIS: {siswa.nis}</span>
-                        </>
-                      )}
+          <div className="space-y-4">
+            {groupedSiswa.map((group) => (
+              <div key={group.id} className="space-y-2">
+                {selectedKelasId === 'all' && (
+                  <div className="bg-slate-100/90 dark:bg-slate-800/80 px-3.5 py-2 rounded-xl flex items-center justify-between font-bold text-xs text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">
+                    <div className="flex items-center gap-2">
+                      <GraduationCap className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                      <span>{group.label}</span>
+                      <Badge variant="neutral" className="text-[10px] px-1.5 py-0">
+                        {group.siswa.length} Siswa
+                      </Badge>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedKelasId(group.id)}
+                      className="text-[11px] text-brand-600 dark:text-brand-400 hover:underline font-semibold"
+                    >
+                      Pilih Hanya Kelas Ini &rarr;
+                    </button>
                   </div>
-                </div>
+                )}
 
-                {/* Action buttons */}
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenMove(siswa)}
-                    className="p-2 rounded-xl text-slate-500 hover:text-brand-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                    title="Pindah Kelas"
-                    aria-label={`Pindah kelas ${siswa.nama}`}
-                  >
-                    <ArrowRightLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(siswa)}
-                    className="p-2 rounded-xl text-slate-500 hover:text-brand-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                    title="Ubah Siswa"
-                    aria-label={`Ubah siswa ${siswa.nama}`}
-                  >
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenDelete(siswa)}
-                    className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                    title="Hapus Siswa"
-                    aria-label={`Hapus siswa ${siswa.nama}`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {group.siswa.map((siswa, idx) => (
+                    <div
+                      key={siswa.id}
+                      className="py-3 flex items-center justify-between gap-3 group hover:bg-slate-50/50 dark:hover:bg-slate-800/30 px-2 rounded-xl transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="text-xs font-semibold text-slate-400 w-5 text-center">
+                          {idx + 1}
+                        </span>
+                        <div
+                          className={`w-9 h-9 rounded-2xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                            siswa.jenisKelamin === 'L'
+                              ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
+                              : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {siswa.nama.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                            {siswa.nama}
+                          </p>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold">{siswa.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
+                            <span>•</span>
+                            <span>Kelas {kelasMap.get(siswa.kelasId) || '-'}</span>
+                            <span>•</span>
+                            <span className="font-medium text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/60 px-1.5 py-0.2 rounded">
+                              TA {getSiswaTahunAjaran(siswa)}
+                            </span>
+                            {siswa.nis && (
+                              <>
+                                <span>•</span>
+                                <span>NIS: {siswa.nis}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Action buttons */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMove(siswa)}
+                          className="p-2 rounded-xl text-slate-500 hover:text-brand-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          title="Pindah Kelas"
+                          aria-label={`Pindah kelas ${siswa.nama}`}
+                        >
+                          <ArrowRightLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(siswa)}
+                          className="p-2 rounded-xl text-slate-500 hover:text-brand-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          title="Ubah Siswa"
+                          aria-label={`Ubah siswa ${siswa.nama}`}
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDelete(siswa)}
+                          className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                          title="Hapus Siswa"
+                          aria-label={`Hapus siswa ${siswa.nama}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             ))}
@@ -603,12 +792,20 @@ export const SiswaPage: React.FC = () => {
                 </select>
               </div>
 
-              <Input
-                label="NIS / Nomor Induk (Opsional)"
-                placeholder="Contoh: 20240101"
-                value={formNis}
-                onChange={(e) => setFormNis(e.target.value)}
-              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="NIS / Nomor Induk (Opsional)"
+                  placeholder="Contoh: 20240101"
+                  value={formNis}
+                  onChange={(e) => setFormNis(e.target.value)}
+                />
+                <Input
+                  label="Tahun Ajaran"
+                  placeholder="Contoh: 2026/2027"
+                  value={formTahunAjaran}
+                  onChange={(e) => setFormTahunAjaran(e.target.value)}
+                />
+              </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button
@@ -848,11 +1045,19 @@ export const SiswaPage: React.FC = () => {
                 </select>
               </div>
 
-              <Input
-                label="NIS / Nomor Induk (Opsional)"
-                value={formNis}
-                onChange={(e) => setFormNis(e.target.value)}
-              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  label="NIS / Nomor Induk (Opsional)"
+                  value={formNis}
+                  onChange={(e) => setFormNis(e.target.value)}
+                />
+                <Input
+                  label="Tahun Ajaran"
+                  placeholder="Contoh: 2026/2027"
+                  value={formTahunAjaran}
+                  onChange={(e) => setFormTahunAjaran(e.target.value)}
+                />
+              </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button
@@ -1001,6 +1206,57 @@ export const SiswaPage: React.FC = () => {
                 </Button>
                 <Button type="submit" variant="primary">
                   Tambah Kelas
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 7: Edit Kelas */}
+      {showEditClassModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                <Edit2 className="w-4 h-4 text-indigo-600" />
+                Edit Nama Kelas / Rombel
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowEditClassModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSaveEditClass();
+              }}
+              className="space-y-4"
+            >
+              <Input
+                label="Nama / Label Kelas"
+                placeholder="Contoh: 7A, 8B"
+                value={editClassLabel}
+                onChange={(e) => setEditClassLabel(e.target.value)}
+                autoFocus
+                required
+              />
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowEditClassModal(false)}
+                >
+                  Batal
+                </Button>
+                <Button type="submit" variant="primary" className="bg-indigo-600 hover:bg-indigo-700 text-white">
+                  <Check className="w-4 h-4 mr-1" /> Simpan Perubahan
                 </Button>
               </div>
             </form>

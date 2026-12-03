@@ -22,6 +22,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const { user, tenant, isAuthenticated } = useAuthStore();
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
@@ -30,10 +31,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     e.preventDefault();
     if (!emailInput.trim()) return;
     setLoading(true);
+    setAuthError(null);
     try {
-      await authService.loginWithEmail(emailInput.trim());
+      await authService.loginWithEmail(emailInput.trim(), passwordInput);
       await syncEngine.syncNow();
       onClose();
+    } catch (err) {
+      setAuthError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal masuk. Periksa kembali email dan kata sandi Anda.'
+      );
     } finally {
       setLoading(false);
     }
@@ -111,6 +119,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 Gunakan alamat email dan kata sandi akun sekolah atau akun guru Anda untuk mulai sinkronisasi.
               </p>
             </div>
+
+            {authError && (
+              <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                {authError}
+              </div>
+            )}
 
             <form onSubmit={handleEmailLogin} className="space-y-3.5">
               <div>

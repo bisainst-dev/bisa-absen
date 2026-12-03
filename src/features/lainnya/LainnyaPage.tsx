@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useProfilStore } from '../../stores/useProfilStore';
-import { authService } from '../../services/auth/authService';
+import { authService, DEMO_USERS } from '../../services/auth/authService';
 import { AuthModal } from '../auth/AuthModal';
 import {
   Users,
@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 
 export const LainnyaPage: React.FC = () => {
+  const navigate = useNavigate();
   const { user, isAuthenticated } = useAuthStore();
   const currentRole = user?.peran || 'guru';
   const isSuperAdmin = currentRole === 'superadmin';
@@ -343,6 +344,65 @@ export const LainnyaPage: React.FC = () => {
               >
                 <LogOut className="w-4 h-4 mr-1.5" /> Keluar Akun (Logout)
               </Button>
+            </div>
+
+            {/* Quick Role Switcher for Testing / Demo */}
+            <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold text-slate-500 uppercase">
+                  Uji Coba Ganti Peran (Role Switcher)
+                </span>
+                <span className="text-[10px] text-brand-600 dark:text-brand-400 font-semibold">
+                  Aktif: {user.peran.toUpperCase()}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    useAuthStore.getState().impersonateUser(DEMO_USERS.kepsek);
+                    navigate('/portal', { replace: true });
+                  }}
+                  className={`p-2.5 rounded-xl text-xs font-bold border transition-all text-center flex flex-col items-center gap-1 cursor-pointer ${
+                    user.peran === 'kepsek'
+                      ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Kepala Sekolah</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    useAuthStore.getState().impersonateUser(DEMO_USERS.operator);
+                    navigate('/portal', { replace: true });
+                  }}
+                  className={`p-2.5 rounded-xl text-xs font-bold border transition-all text-center flex flex-col items-center gap-1 cursor-pointer ${
+                    user.peran === 'operator'
+                      ? 'bg-brand-600 text-white border-brand-700 shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-brand-400'
+                  }`}
+                >
+                  <Building className="w-4 h-4" />
+                  <span>Operator</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    useAuthStore.getState().impersonateUser(DEMO_USERS.guru);
+                    navigate('/', { replace: true });
+                  }}
+                  className={`p-2.5 rounded-xl text-xs font-bold border transition-all text-center flex flex-col items-center gap-1 cursor-pointer ${
+                    user.peran === 'guru'
+                      ? 'bg-teal-600 text-white border-teal-700 shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
+                  }`}
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  <span>Guru</span>
+                </button>
+              </div>
             </div>
           </Card>
         ) : (

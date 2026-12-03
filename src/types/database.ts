@@ -10,7 +10,8 @@ export type RecordKind =
   | 'anggotaKegiatan'
   | 'jurnalKegiatan'
   | 'catatan'
-  | 'pengaturan';
+  | 'pengaturan'
+  | 'akun';
 
 export interface GenericRecord<T = Record<string, unknown>> {
   id: string; // uuid v4

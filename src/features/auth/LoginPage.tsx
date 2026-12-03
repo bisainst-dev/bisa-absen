@@ -35,7 +35,7 @@ export const LoginPage: React.FC = () => {
     setLoginError(null);
 
     try {
-      const user = await authService.loginWithEmail(email.trim());
+      const user = await authService.loginWithEmail(email.trim(), password);
 
       // Ambil data resmi guru dari master data untuk menyinkronkan mapel
       let guruMapel: string[] | undefined = undefined;
@@ -81,7 +81,11 @@ export const LoginPage: React.FC = () => {
       }
     } catch (err) {
       console.error(err);
-      setLoginError('Gagal masuk. Periksa kembali email dan kata sandi Anda.');
+      setLoginError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal masuk. Periksa kembali email dan kata sandi Anda.'
+      );
     } finally {
       setLoginLoading(false);
     }

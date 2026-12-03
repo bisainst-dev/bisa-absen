@@ -8,6 +8,9 @@ export interface ParsedSiswaRow {
   kelasId: string;
   kelasLabel: string;
   baris: number;
+  nis?: string;
+  tahunAjaran?: string;
+  angkatan?: string;
 }
 
 export interface ImportErrorRow {
@@ -64,6 +67,8 @@ export function parseSiswaExcel(
   let namaColIdx = -1;
   let jkColIdx = -1;
   let kelasColIdx = -1;
+  let angkatanColIdx = -1;
+  let nisColIdx = -1;
 
   for (let i = 0; i < headerRow.length; i++) {
     const h = String(headerRow[i] || '').trim().toLowerCase();
@@ -79,6 +84,17 @@ export function parseSiswaExcel(
       jkColIdx = i;
     } else if (h === 'kelas' || h === 'rombel' || h === 'tingkat') {
       kelasColIdx = i;
+    } else if (
+      h.includes('tahun ajaran') ||
+      h.includes('tahun pelajaran') ||
+      h === 'ta' ||
+      h === 'tp' ||
+      h.includes('angkatan') ||
+      h.includes('tahun masuk')
+    ) {
+      angkatanColIdx = i;
+    } else if (h === 'nis' || h === 'no induk' || h === 'nomor induk') {
+      nisColIdx = i;
     }
   }
 
@@ -117,6 +133,8 @@ export function parseSiswaExcel(
     const rawNama = row[namaColIdx] !== undefined ? String(row[namaColIdx]).trim() : '';
     const rawJk = row[jkColIdx] !== undefined ? row[jkColIdx] : '';
     const rawKelas = kelasColIdx !== -1 && row[kelasColIdx] !== undefined ? String(row[kelasColIdx]).trim() : '';
+    const rawAngkatan = angkatanColIdx !== -1 && row[angkatanColIdx] !== undefined ? String(row[angkatanColIdx]).trim() : '';
+    const rawNis = nisColIdx !== -1 && row[nisColIdx] !== undefined ? String(row[nisColIdx]).trim() : '';
 
     // Validasi Nama
     if (!rawNama) {
@@ -169,6 +187,9 @@ export function parseSiswaExcel(
       kelasId: resolvedKelas.id,
       kelasLabel: resolvedKelas.label,
       baris: rowNumber,
+      nis: rawNis || undefined,
+      tahunAjaran: rawAngkatan || undefined,
+      angkatan: rawAngkatan || undefined,
     });
   }
 
@@ -183,19 +204,19 @@ export function parseSiswaExcel(
  * Membuat dan mengunduh berkas template Excel untuk guru
  */
 export function generateExcelTemplate(defaultKelasLabel = '1A') {
-  const headers = ['No', 'Nama Siswa', 'Jenis Kelamin (L/P)', 'Kelas'];
+  const headers = ['No', 'Nama Siswa', 'Jenis Kelamin (L/P)', 'Kelas', 'Tahun Ajaran'];
   const sampleData = [
-    [1, 'Ahmad Fauzi', 'L', defaultKelasLabel],
-    [2, 'Annisa Rahmawati', 'P', defaultKelasLabel],
-    [3, 'Bima Arya Pratama', 'L', defaultKelasLabel],
-    [4, 'Cantika Putri Lestari', 'P', defaultKelasLabel],
+    [1, 'Ahmad Fauzi', 'L', defaultKelasLabel, '2026/2027'],
+    [2, 'Annisa Rahmawati', 'P', defaultKelasLabel, '2026/2027'],
+    [3, 'Bima Arya Pratama', 'L', defaultKelasLabel, '2026/2027'],
+    [4, 'Cantika Putri Lestari', 'P', defaultKelasLabel, '2026/2027'],
   ];
 
   const wsData = [headers, ...sampleData];
   const ws = XLSX.utils.aoa_to_sheet(wsData);
 
   // Lebar kolom yang nyaman
-  ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 22 }, { wch: 15 }];
+  ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 22 }, { wch: 15 }, { wch: 18 }];
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Template Siswa');

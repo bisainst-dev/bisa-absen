@@ -25,6 +25,8 @@ import {
 export const PengaturanPage: React.FC = () => {
   const { profil, saveProfil } = useProfilStore();
   const { user, isAuthenticated } = useAuthStore();
+  const isKepsek = user?.peran === 'kepsek';
+  const isOperator = user?.peran === 'operator' || user?.peran === 'superadmin';
   const [loading, setLoading] = useState(true);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -76,17 +78,19 @@ export const PengaturanPage: React.FC = () => {
 
   const handleSaveAll = async () => {
     try {
-      await saveProfil({
-        namaPanggilan,
-        namaGuru,
-        nip,
-        sekolah,
-        tahunPelajaran,
-        semester,
-        kepalaSekolah: profil?.kepalaSekolah || 'Dr. Hj. Siti Fatimah, M.Pd.',
-        nipKepsek: profil?.nipKepsek || '197208151998032004',
-        tampilkanKredit,
-      });
+      if (!isKepsek && !isOperator) {
+        await saveProfil({
+          namaPanggilan,
+          namaGuru,
+          nip,
+          sekolah,
+          tahunPelajaran,
+          semester,
+          kepalaSekolah: profil?.kepalaSekolah || 'Dr. Hj. Siti Fatimah, M.Pd.',
+          nipKepsek: profil?.nipKepsek || '197208151998032004',
+          tampilkanKredit,
+        });
+      }
 
       await pengaturanRepo.savePengaturan({
         pengingatAktif,
@@ -134,7 +138,11 @@ export const PengaturanPage: React.FC = () => {
             Pengaturan
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Kelola profil guru, preferensi tampilan, dan pengingat.
+            {isKepsek
+              ? 'Kelola preferensi akun kepala sekolah, tema tampilan, dan format dokumen.'
+              : isOperator
+              ? 'Kelola preferensi akun operator sekolah, tema tampilan, dan format dokumen.'
+              : 'Kelola profil guru, preferensi tampilan, dan pengingat.'}
           </p>
         </div>
         {saveSuccess && (
@@ -165,140 +173,159 @@ export const PengaturanPage: React.FC = () => {
         </div>
       </Card>
 
-      {/* 2. Biodata & Sekolah */}
-      <Card className="space-y-4">
-        <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3">
-          <div className="w-9 h-9 rounded-2xl bg-brand-50 dark:bg-brand-950 text-brand-600 dark:text-brand-400 flex items-center justify-center">
+      {/* Banner Khusus Operator Sekolah */}
+      {isOperator && (
+        <Card className="p-4 bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900/60 rounded-2xl flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0 mt-0.5">
             <School className="w-5 h-5" />
           </div>
-          <div>
-            <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
-              Biodata Guru & Sekolah
-            </h3>
-            <p className="text-xs text-slate-500">Digunakan untuk kop laporan, rekap absensi, dan nilai</p>
-          </div>
-        </div>
-
-        <div className="space-y-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="Nama Panggilan"
-              value={namaPanggilan}
-              onChange={(e) => setNamaPanggilan(e.target.value)}
-              helperText="Untuk sapaan ramah di Beranda"
-            />
-            <Input
-              label="Nama Lengkap & Gelar"
-              value={namaGuru}
-              onChange={(e) => setNamaGuru(e.target.value)}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="NIP"
-              value={nip}
-              onChange={(e) => setNip(e.target.value)}
-              placeholder="-"
-            />
-            <Input
-              label="Nama Sekolah"
-              value={sekolah}
-              onChange={(e) => setSekolah(e.target.value)}
-            />
-          </div>
-
-          {/* Mata Pelajaran (Terkunci Sesuai Master Data Operator) */}
-          <div className="space-y-1.5 text-left p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                Mata Pelajaran yang Diampu
-              </label>
-              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950 px-2 py-0.5 rounded-full flex items-center gap-1 border border-amber-300 dark:border-amber-800">
-                <Lock className="w-3 h-3" /> Ditetapkan Operator
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {profil?.mapel && profil.mapel.length > 0 ? (
-                profil.mapel.map((m) => (
-                  <Badge key={m} variant="brand" className="text-xs px-3 py-1 font-bold">
-                    {m}
-                  </Badge>
-                ))
-              ) : (
-                <span className="text-xs text-slate-400 italic">Belum ada mata pelajaran yang ditetapkan</span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-500 pt-1">
-              Akun guru tidak dapat mengubah nama mata pelajaran. Perubahan mapel dilakukan terpusat oleh Operator Sekolah.
+          <div className="space-y-1 text-left">
+            <h4 className="font-bold text-sm text-teal-950 dark:text-teal-100">
+              Pengelolaan Identitas Sekolah & Kop Dokumen
+            </h4>
+            <p className="text-xs text-teal-800 dark:text-teal-300/90 leading-relaxed">
+              Sebagai Operator Sekolah, data nama sekolah, kop dokumen, logo resmi, kepala sekolah, dan tahun pelajaran dikelola secara terpusat melalui menu <strong>Kop Sekolah &amp; Pengesahan</strong> di <strong>Portal Operator Sekolah</strong>.
             </p>
           </div>
+        </Card>
+      )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Tahun Pelajaran"
-              value={tahunPelajaran}
-              onChange={(e) => setTahunPelajaran(e.target.value)}
-            />
-            <div className="flex flex-col gap-1.5 text-left">
-              <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                Semester
-              </label>
-              <select
-                className="w-full px-4 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-base outline-none focus:ring-2 focus:ring-brand-500"
-                value={semester}
-                onChange={(e) => setSemester(e.target.value as 'Ganjil' | 'Genap')}
-              >
-                <option value="Ganjil">Ganjil</option>
-                <option value="Genap">Genap</option>
-              </select>
+      {/* 2. Biodata & Sekolah (Hanya untuk Akun Guru Pengampu, disembunyikan untuk Kepala Sekolah & Operator Sekolah) */}
+      {!isKepsek && !isOperator && (
+        <Card className="space-y-4">
+          <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="w-9 h-9 rounded-2xl bg-brand-50 dark:bg-brand-950 text-brand-600 dark:text-brand-400 flex items-center justify-center">
+              <School className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
+                Biodata Guru & Sekolah
+              </h3>
+              <p className="text-xs text-slate-500">Digunakan untuk kop laporan, rekap absensi, dan nilai</p>
             </div>
           </div>
 
-          {/* Pengesahan Kepala Sekolah (Ditetapkan Terpusat oleh Operator) */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                Pejabat Penandatangan / Kepala Sekolah
-              </label>
-              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950 px-2 py-0.5 rounded-full flex items-center gap-1 border border-amber-300 dark:border-amber-800">
-                <Lock className="w-3 h-3" /> Ditetapkan Operator
-              </span>
+          <div className="space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Nama Panggilan"
+                value={namaPanggilan}
+                onChange={(e) => setNamaPanggilan(e.target.value)}
+                helperText="Untuk sapaan ramah di Beranda"
+              />
+              <Input
+                label="Nama Lengkap & Gelar"
+                value={namaGuru}
+                onChange={(e) => setNamaGuru(e.target.value)}
+              />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div className="space-y-1">
-                <span className="text-xs text-slate-500 font-medium">Nama Kepala Sekolah & Gelar</span>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={kepalaSekolah || 'Dr. Hj. Siti Fatimah, M.Pd.'}
-                    readOnly
-                    disabled
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-bold cursor-not-allowed select-none"
-                  />
-                  <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="NIP"
+                value={nip}
+                onChange={(e) => setNip(e.target.value)}
+                placeholder="-"
+              />
+              <Input
+                label="Nama Sekolah"
+                value={sekolah}
+                onChange={(e) => setSekolah(e.target.value)}
+              />
+            </div>
+
+            {/* Mata Pelajaran (Terkunci Sesuai Master Data Operator) */}
+            <div className="space-y-1.5 text-left p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  Mata Pelajaran yang Diampu
+                </label>
+                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950 px-2 py-0.5 rounded-full flex items-center gap-1 border border-amber-300 dark:border-amber-800">
+                  <Lock className="w-3 h-3" /> Ditetapkan Operator
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {profil?.mapel && profil.mapel.length > 0 ? (
+                  profil.mapel.map((m) => (
+                    <Badge key={m} variant="brand" className="text-xs px-3 py-1 font-bold">
+                      {m}
+                    </Badge>
+                  ))
+                ) : (
+                  <span className="text-xs text-slate-400 italic">Belum ada mata pelajaran yang ditetapkan</span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 pt-1">
+                Akun guru tidak dapat mengubah nama mata pelajaran. Perubahan mapel dilakukan terpusat oleh Operator Sekolah.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Tahun Pelajaran"
+                value={tahunPelajaran}
+                onChange={(e) => setTahunPelajaran(e.target.value)}
+              />
+              <div className="flex flex-col gap-1.5 text-left">
+                <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Semester
+                </label>
+                <select
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-base outline-none focus:ring-2 focus:ring-brand-500"
+                  value={semester}
+                  onChange={(e) => setSemester(e.target.value as 'Ganjil' | 'Genap')}
+                >
+                  <option value="Ganjil">Ganjil</option>
+                  <option value="Genap">Genap</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Pengesahan Kepala Sekolah (Ditetapkan Terpusat oleh Operator) */}
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  Pejabat Penandatangan / Kepala Sekolah
+                </label>
+                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950 px-2 py-0.5 rounded-full flex items-center gap-1 border border-amber-300 dark:border-amber-800">
+                  <Lock className="w-3 h-3" /> Ditetapkan Operator
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1">
+                  <span className="text-xs text-slate-500 font-medium">Nama Kepala Sekolah & Gelar</span>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={kepalaSekolah || 'Dr. Hj. Siti Fatimah, M.Pd.'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-bold cursor-not-allowed select-none"
+                    />
+                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs text-slate-500 font-medium">NIP Kepala Sekolah</span>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={nipKepsek || '197208151998032004'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-mono font-bold cursor-not-allowed select-none"
+                    />
+                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  </div>
                 </div>
               </div>
-              <div className="space-y-1">
-                <span className="text-xs text-slate-500 font-medium">NIP Kepala Sekolah</span>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={nipKepsek || '197208151998032004'}
-                    readOnly
-                    disabled
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm font-mono font-bold cursor-not-allowed select-none"
-                  />
-                  <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                </div>
-              </div>
+              <p className="text-[11px] text-slate-500">
+                Nama dan NIP Kepala Sekolah berlaku seragam untuk seluruh akun guru dan dikelola secara terpusat oleh Operator Sekolah.
+              </p>
             </div>
-            <p className="text-[11px] text-slate-500">
-              Nama dan NIP Kepala Sekolah berlaku seragam untuk seluruh akun guru dan dikelola secara terpusat oleh Operator Sekolah.
-            </p>
           </div>
-        </div>
-      </Card>
+        </Card>
+      )}
 
       {/* 3. Pengingat & Suara */}
       <Card className="space-y-4">

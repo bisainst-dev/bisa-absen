@@ -6,6 +6,10 @@ import { Badge } from '../../components/ui/Badge';
 import { jurnalRepo } from './jurnalRepository';
 import { kelasRepo } from '../siswa/kelasRepository';
 import { useProfilStore } from '../../stores/useProfilStore';
+import { useAuthStore } from '../../stores/useAuthStore';
+import { guruRepo } from '../guru/guruRepository';
+import { getAssignedClassesForTeacher } from '../guru/guruHelper';
+import { onDBChange } from '../../db/dexie';
 import type { KelasData } from '../siswa/kelasSchema';
 import type { JurnalData } from './jurnalSchema';
 import {
@@ -25,6 +29,7 @@ import {
 
 export const JurnalPage: React.FC = () => {
   const { profil } = useProfilStore();
+  const { user } = useAuthStore();
   const [kelasList, setKelasList] = useState<KelasData[]>([]);
   const [jurnalList, setJurnalList] = useState<JurnalData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,15 +63,17 @@ export const JurnalPage: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const [kList, jList] = await Promise.all([
+      const [kList, jList, allGuru] = await Promise.all([
         kelasRepo.getAll(),
         jurnalRepo.getAll(),
+        guruRepo.getAll(),
       ]);
-      setKelasList(kList);
+      const assignedClasses = getAssignedClassesForTeacher(kList, allGuru, user, profil);
+      setKelasList(assignedClasses);
       setJurnalList(jList);
 
-      if (kList.length > 0 && !formKelasId) {
-        setFormKelasId(kList[0].id);
+      if (assignedClasses.length > 0 && !formKelasId) {
+        setFormKelasId(assignedClasses[0].id);
       }
       if (profil?.mapel && profil.mapel.length > 0 && !formMapel) {
         setFormMapel(profil.mapel[0]);
@@ -80,7 +87,12 @@ export const JurnalPage: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, [profil]);
+
+    const unsubscribe = onDBChange(() => {
+      loadData();
+    });
+    return () => unsubscribe();
+  }, [profil, user]);
 
   const kelasMap = useMemo(() => {
     const map = new Map<string, string>();

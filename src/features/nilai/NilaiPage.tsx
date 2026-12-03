@@ -7,6 +7,10 @@ import { nilaiRepo } from './nilaiRepository';
 import { kelasRepo } from '../siswa/kelasRepository';
 import { siswaRepo } from '../siswa/siswaRepository';
 import { useProfilStore } from '../../stores/useProfilStore';
+import { useAuthStore } from '../../stores/useAuthStore';
+import { guruRepo } from '../guru/guruRepository';
+import { getAssignedClassesForTeacher } from '../guru/guruHelper';
+import { onDBChange } from '../../db/dexie';
 import {
   hitungRataRataSiswa,
   hitungRataRataKelas,
@@ -29,6 +33,7 @@ import {
 
 export const NilaiPage: React.FC = () => {
   const { profil } = useProfilStore();
+  const { user } = useAuthStore();
   const [kelasList, setKelasList] = useState<KelasData[]>([]);
   const [siswaList, setSiswaList] = useState<SiswaData[]>([]);
   const [columns, setColumns] = useState<NilaiData[]>([]);
@@ -68,14 +73,16 @@ export const NilaiPage: React.FC = () => {
   useEffect(() => {
     async function init() {
       try {
-        const [kList, sList] = await Promise.all([
+        const [kList, sList, allGuru] = await Promise.all([
           kelasRepo.getAll(),
           siswaRepo.getAll(),
+          guruRepo.getAll(),
         ]);
-        setKelasList(kList);
+        const assignedClasses = getAssignedClassesForTeacher(kList, allGuru, user, profil);
+        setKelasList(assignedClasses);
         setSiswaList(sList);
 
-        const initialKelasId = kList[0]?.id || '';
+        const initialKelasId = assignedClasses[0]?.id || '';
         const initialMapel =
           profil?.mapel && profil.mapel.length > 0 ? profil.mapel[0] : 'Matematika';
         const initialSem = profil?.semester || 'Ganjil';
@@ -92,7 +99,12 @@ export const NilaiPage: React.FC = () => {
       }
     }
     init();
-  }, [profil]);
+
+    const unsubscribe = onDBChange(() => {
+      init();
+    });
+    return () => unsubscribe();
+  }, [profil, user]);
 
   // Load columns when filter changes
   useEffect(() => {

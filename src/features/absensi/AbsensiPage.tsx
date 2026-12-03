@@ -7,6 +7,10 @@ import { syncEngine } from '../../services/sync/syncEngine';
 import { kelasRepo } from '../siswa/kelasRepository';
 import { siswaRepo } from '../siswa/siswaRepository';
 import { useProfilStore } from '../../stores/useProfilStore';
+import { useAuthStore } from '../../stores/useAuthStore';
+import { guruRepo } from '../guru/guruRepository';
+import { getAssignedClassesForTeacher } from '../guru/guruHelper';
+import { onDBChange } from '../../db/dexie';
 import {
   hitungRekapKehadiran,
   type StatusKehadiran,
@@ -29,6 +33,8 @@ import {
 export const AbsensiPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const { profil } = useProfilStore();
+  const { user } = useAuthStore();
+  const isGuru = !user || user.peran === 'guru';
 
   const [kelasList, setKelasList] = useState<KelasData[]>([]);
   const [siswaList, setSiswaList] = useState<SiswaData[]>([]);
@@ -42,10 +48,17 @@ export const AbsensiPage: React.FC = () => {
   const [selectedMapel, setSelectedMapel] = useState<string>('');
   const [catatan, setCatatan] = useState('');
 
+  const [operatorMapel, setOperatorMapel] = useState<string[]>([]);
+
   const availableMapel = useMemo(() => {
-    if (profil?.mapel && profil.mapel.length > 0) return profil.mapel;
-    return ['Matematika'];
-  }, [profil?.mapel]);
+    const list = new Set<string>();
+    operatorMapel.forEach((m) => list.add(m));
+    if (profil?.mapel && profil.mapel.length > 0) {
+      profil.mapel.forEach((m) => list.add(m));
+    }
+    if (list.size === 0) list.add('Matematika');
+    return Array.from(list);
+  }, [profil?.mapel, operatorMapel]);
 
   // Attendance state: map siswaId -> StatusKehadiran
   const [statusMap, setStatusMap] = useState<Record<string, StatusKehadiran>>({});
@@ -62,11 +75,28 @@ export const AbsensiPage: React.FC = () => {
   useEffect(() => {
     async function init() {
       try {
-        const [kList, sList] = await Promise.all([
+        const [kList, sList, allGuru] = await Promise.all([
           kelasRepo.getAll(),
           siswaRepo.getAll(),
+          guruRepo.getAll(),
         ]);
-        setKelasList(kList);
+
+        // Temukan data guru yang diinput oleh operator
+        const matchedGuru = allGuru.find(
+          (g) =>
+            (user?.email && g.email.toLowerCase() === user.email.toLowerCase()) ||
+            (user?.namaLengkap && g.nama.toLowerCase().includes(user.namaLengkap.toLowerCase())) ||
+            (profil?.namaGuru && g.nama.toLowerCase().includes(profil.namaGuru.toLowerCase())) ||
+            (profil?.nip && g.nip && profil.nip.replace(/\D/g, '') === g.nip.replace(/\D/g, ''))
+        );
+
+        if (matchedGuru?.mapel) {
+          setOperatorMapel([matchedGuru.mapel]);
+        }
+
+        // Saring daftar kelas sesuai data penugasan dari operator
+        const assignedClasses = getAssignedClassesForTeacher(kList, allGuru, user, profil);
+        setKelasList(assignedClasses);
         setSiswaList(sList);
 
         // Check query params
@@ -74,12 +104,14 @@ export const AbsensiPage: React.FC = () => {
         const qMapel = searchParams.get('mapel');
 
         const initialKelasId =
-          qKelas && kList.some((k) => k.id === qKelas)
+          qKelas && assignedClasses.some((k) => k.id === qKelas)
             ? qKelas
-            : kList[0]?.id || '';
+            : assignedClasses[0]?.id || '';
 
         const initialMapel =
-          qMapel || (profil?.mapel && profil.mapel.length > 0 ? profil.mapel[0] : availableMapel[0] || 'Matematika');
+          qMapel ||
+          matchedGuru?.mapel ||
+          (profil?.mapel && profil.mapel.length > 0 ? profil.mapel[0] : 'Matematika');
 
         setSelectedKelasId(initialKelasId);
         setSelectedMapel(initialMapel);
@@ -90,7 +122,13 @@ export const AbsensiPage: React.FC = () => {
       }
     }
     init();
-  }, [profil, searchParams]);
+
+    // Auto reload saat operator memperbarui master guru / kelas di Dexie
+    const unsubscribe = onDBChange(() => {
+      init();
+    });
+    return () => unsubscribe();
+  }, [profil, searchParams, user, isGuru]);
 
   // Load existing session if previously saved
   useEffect(() => {
@@ -118,10 +156,23 @@ export const AbsensiPage: React.FC = () => {
     loadExistingSession();
   }, [tanggal, selectedKelasId, selectedMapel]);
 
-  // Siswa in active class
+  const currentKelasObj = useMemo(() => {
+    return kelasList.find((k) => k.id === selectedKelasId);
+  }, [kelasList, selectedKelasId]);
+
+  // Siswa in active class (mendukung ID maupun pencocokan label kelas)
   const classStudents = useMemo(() => {
-    return siswaList.filter((s) => s.kelasId === selectedKelasId);
-  }, [siswaList, selectedKelasId]);
+    if (!selectedKelasId) return [];
+    const targetLabel = currentKelasObj?.label.trim().toLowerCase().replace(/^kelas\s*/i, '');
+    return siswaList.filter((s) => {
+      if (s.kelasId === selectedKelasId) return true;
+      if (targetLabel && s.kelasId) {
+        const sNorm = s.kelasId.trim().toLowerCase().replace(/^kelas\s*/i, '');
+        if (sNorm === targetLabel) return true;
+      }
+      return false;
+    });
+  }, [siswaList, selectedKelasId, currentKelasObj]);
 
   // Filtered siswa with search
   const filteredStudents = useMemo(() => {
@@ -261,9 +312,16 @@ export const AbsensiPage: React.FC = () => {
 
           {/* Kelas */}
           <div className="flex flex-col gap-1.5 text-left">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-brand-600" /> Kelas
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-brand-600" /> Kelas
+              </label>
+              {isGuru && (
+                <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-0.5 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-900">
+                  <Lock className="w-2.5 h-2.5" /> Ditetapkan Operator
+                </span>
+              )}
+            </div>
             <select
               value={selectedKelasId}
               onChange={(e) => setSelectedKelasId(e.target.value)}
@@ -271,7 +329,7 @@ export const AbsensiPage: React.FC = () => {
             >
               {kelasList.map((k) => (
                 <option key={k.id} value={k.id}>
-                  Kelas {k.label}
+                  Kelas {k.label.replace(/^kelas\s*/i, '')}
                 </option>
               ))}
             </select>
